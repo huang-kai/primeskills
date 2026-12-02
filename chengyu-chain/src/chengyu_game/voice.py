@@ -13,6 +13,7 @@ class VoiceInput:
     def __init__(self, robot, clock=time.monotonic):
         self.robot, self.clock = robot, clock
         self.state = None
+        self.state_revision = 0
         self.opened_at_ns = 0
         self.deadline = 0
         self.active = False
@@ -43,6 +44,48 @@ class VoiceInput:
         self.ready = True
         self.last_health_check = self.clock()
 
+    def prepare_listening(self):
+        """播报结束后恢复原厂监听；收到状态确认前不打开本地答题窗口。"""
+        if self.closed:
+            raise AudioError('收音已经关闭。')
+        self.mute()
+        # TTS END 与会话状态分属不同主题，允许状态稍后到达；不打断唤醒应答。
+        deadline = self.clock() + 5
+        while self.state == 3:
+            if self.clock() >= deadline:
+                raise AudioError('原厂仍处于播报状态，未能恢复收音。')
+            self.robot.spin()
+        if self.state == 1:
+            return
+        try:
+            from aimdk_msgs.srv import StartVoiceInteraction
+        except ImportError:
+            raise AudioError('当前原厂接口不支持恢复收音。') from None
+        client = self.robot.node.create_client(StartVoiceInteraction, '/aimdk_5Fmsgs/srv/StartVoiceInteraction')
+        try:
+            request = StartVoiceInteraction.Request()
+            request.source_app = 'chengyu-chain'
+            request.start_wakeup = True
+            request.play_wakeup_response = False
+            revision = self.state_revision
+            def before_submit():
+                nonlocal revision
+                revision = self.state_revision
+                request.header.header.stamp = self.robot.node.get_clock().now().to_msg()
+            started = self.clock()
+            logger.info('GAME_LISTEN_RESTORE state=%s', self.state)
+            self.robot.call(client, request, timeout=5, before_submit=before_submit)
+            deadline = self.clock() + 5
+            while self.state != 1 or self.state_revision <= revision:
+                if self.clock() >= deadline:
+                    raise AudioError('未收到原厂监听状态确认。')
+                self.robot.spin()
+            logger.info('GAME_LISTEN_RESTORED seconds=%.3f', self.clock() - started)
+        except AudioError as error:
+            raise AudioError('原厂收音恢复失败：' + str(error)) from error
+        finally:
+            self.robot.node.destroy_client(client)
+
     def listen(self, deadline=None):
         if self.closed:
             return
@@ -59,6 +102,7 @@ class VoiceInput:
     def on_state(self, message):
         if self.closed:
             return
+        self.state_revision += 1
         previous, self.state = self.state, int(message.main_state.value)
         if self.state != previous:
             logger.info('GAME_FRONTEND previous=%s state=%s listening=%s', previous, self.state, self.active)

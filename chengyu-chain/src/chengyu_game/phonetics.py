@@ -24,7 +24,7 @@ def sound(value):
     return result[:-1] if nasal else result
 
 
-def _pronunciation(text):
+def pronunciation(text):
     # 默认词组读音；不枚举多音字来拼凑答案，未知字保留原文并校验失败。
     values = lazy_pinyin(text, errors='default')
     if len(values) != len(text):
@@ -47,8 +47,8 @@ def matching_transcription(raw_text, idiom_text):
     fragments = {text[index:index + size] for index in range(len(text) - size + 1)
                  if re.fullmatch(r'[\u3400-\u9fff]+', text[index:index + size])}
     matches = {idiom_text} if idiom_text in fragments else set()
-    expected = _pronunciation(idiom_text)
+    expected = pronunciation(idiom_text)
     if expected is not None:
         matches.update(fragment for fragment in fragments if fragment != idiom_text
-                       and _pronunciation(fragment) == expected)
+                       and pronunciation(fragment) == expected)
     return len(matches) == 1

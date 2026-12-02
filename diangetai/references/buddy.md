@@ -1,8 +1,10 @@
-# PrimeBuddy 中的点歌台
+# BotBuddy 中的点歌台
 
-本技能提供普通 CLI；Buddy 的可选适配位于宿主自己的 `cfg/skill-adapters.example.yaml`，用户可在 `~/.primebuddy/cfg/skill-adapters.yaml` 覆盖。`cfg/pkg.yaml` 仅为包信息，不注册 Python handler 或宿主函数。
+本技能提供普通 CLI；Buddy 的可选适配位于宿主自己的 `cfg/skill-adapters.example.yaml`，用户可在 `~/.botbuddy/cfg/skill-adapters.yaml` 覆盖。`cfg/pkg.yaml` 仅为包信息，不注册 Python handler 或宿主函数。
 
 ## 调用与配置
+
+语音点歌共用 BotBuddy 的 ASR、LLM、TTS；点歌台向导只读展示当前模型，不重复填写 Host/Key，也不复制模型配置或凭据。需要更换模型时运行 `botbuddy onboard`。独立 CLI 指定歌手/歌曲不依赖这些模型。
 
 宿主通过 `context` 读取真实保存的 `play_seconds`、`music_effects` 与姿态说明，使用稳定的配置、数据与运行目录。配置和登录运行独立 `configure`，不在语音业务中启动交互向导。
 

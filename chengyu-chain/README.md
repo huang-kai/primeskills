@@ -1,6 +1,6 @@
 # 成语接龙 chengyu-chain
 
-面向小朋友的独立语音应用，当前版本 0.2.0。机器人先出成语，用户接末字或同音字，不分声调，也允许 an/ang、en/eng、in/ing 的前后鼻音差异，例如“画龙点睛”接“斤斤计较”。LLM 判断成语及意图；程序校验完整同音转写和两段接龙，维护输赢及期限。
+面向小朋友的独立语音应用，当前版本 0.2.2。机器人先出成语，用户接末字或同音字，不分声调，也允许 an/ang、en/eng、in/ing 的前后鼻音差异，例如“画龙点睛”接“斤斤计较”。LLM 判断成语及意图；程序校验完整同音转写和两段接龙，维护输赢及期限。
 
 初级、中级、高级分别使用常见、较少见和更生僻的机器人成语，每局接对 5、7、10 次获胜。本局累计三次明确识别为真实成语但接音错误的回答判负；没听清、非成语、判断不确定和模型失败均不扣次数。获胜后询问是否挑战下一级，高级通关后可从初级再来；失败后可重玩同级，结束一局不会退出应用。
 
@@ -19,9 +19,11 @@ python3 main.py configure
 python3 main.py check-models
 ```
 
-安装向导沿用 Buddy 的分步边框和方向键菜单风格，依次优先采用游戏已有配置、Buddy 已保存且受支持的配置、手动输入。回车保留选项，Key 隐藏输入；取消后恢复终端并保留原配置。首版支持千问北京地域和对应业务空间域名，模型列表由向导列出。确认后写入游戏自己的 600 权限 YAML；Buddy 以后修改模型或 Key 不影响游戏。运行时不使用通用环境变量中的 Key，不回退到 Buddy 模型。
+安装向导优先采用游戏已保存的连接；首次配置或只有无 Key 示例时，读取 BotBuddy 的 Host 和 Key。连接信息与各项模型分别读取，新模型或某项模型未配置不会导致整组连接被忽略。同一 Host 的大小写、`https://` 前缀及末尾斜杠会统一后比较，地址没有变化时回车保留 Key。Key 隐藏输入；确认保存前取消不会改变已有配置。
 
-音色菜单按模型显示官方中文名称，例如“龙安灵心”“许南川”“龙泡泡”“龙牛牛”，仅列出当前模型实际支持的项目，仍可填写自定义 ID。切换 TTS 模型时推荐匹配的默认音色；模型未变时保留已有自定义音色。例如 3.0 Plus 使用 `longanlingxin`，3.1 Plus 使用 `longanlingxin_v3.1`。自定义音色也必须与模型匹配，详见[官方音色列表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)。
+ASR、LLM、TTS 分别先显示匹配当前 Host/Key 的游戏及 BotBuddy 已配置选项，以及“选择其他”；相同模型去重。选择其他或尚未配置某项时，才用当前 Host/Key 实时查询百炼模型目录，不使用固定候选列表。音色也优先提供同一 TTS 模型的已有选项，选择其他时实时读取[阿里云官方音色文档](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)，不内置音色名单；换 TTS 模型后重新选择音色。文档未收录或获取失败时可重试、手动填写 ID 或取消配置，查询公开音色文档不发送 Key。
+
+云端目录不保证账号权限或调用协议兼容，保存后请运行 `check-models`。当前 ASR 实现支持 `qwen3-asr-flash` 和 `qwen-audio-3.1-asr-flash` 两种协议，其他 ASR 模型会明确提示尚未适配。配置保存在游戏自己的 600 权限 YAML；BotBuddy 以后修改模型或 Key 不影响游戏。运行时不使用环境变量中的 Key，也不回退到 BotBuddy 模型。独立安装仍不依赖 BotBuddy 代码。
 
 `configure` 还调用自有 TTS，缓存一句结束播报供断网退出使用，不播放音频。若缓存失败，配置仍保留，可联网后执行 `python3 main.py prepare-audio`；有效缓存是开局预检条件。`check-models` 分别实际调用 ASR、LLM、TTS，只有各项检查通过才说明对应云调用成功，检查不会播放声音或动作。
 
@@ -37,7 +39,7 @@ python3 main.py --config /path/config.yaml --data-dir /path/data --runtime-dir /
 
 只开放四项常用台词：答对鼓励、获胜赞美、升级邀请、失败安慰。其他阶段提示固定在代码里，安装向导不增加填写步骤。每次答对会说明本局进度；第5/7/10次获胜后明确赞美并邀请下一局，等用户说“继续”才开始。计分与换局由程序控制，LLM负责成语和解释。
 
-修改游戏自己配置的 `speech`，下一次开局生效；只填写需要改的项目，未填写的使用默认值。Buddy安装位置为 `~/.primebuddy/cfg/skills/chengyu-chain/config.yaml`，独立安装为 `~/.chengyu-chain/config.yaml`。不要用无Key示例覆盖已有配置。
+修改游戏自己配置的 `speech`，下一次开局生效；只填写需要改的项目，未填写的使用默认值。Buddy安装位置为 `~/.botbuddy/cfg/skills/chengyu-chain/config.yaml`，独立安装为 `~/.chengyu-chain/config.yaml`。不要用无Key示例覆盖已有配置。
 
 ```yaml
 speech:
@@ -51,7 +53,7 @@ speech:
 
 ## 运行与退出
 
-在支持技能包模式声明的 Buddy 中安装本技能，再说“开始成语接龙”。本技能的 [cfg/pkg.yaml](cfg/pkg.yaml) 已配置 `primebuddy.mode: exclusive` 和 `primebuddy.cli` 启动、状态、恢复命令，Buddy 读取后统一处理整局交接，无需增加技能名专用映射。普通技能未声明模式时默认为 `task`。[宿主协议](references/buddy.md) 说明了整局前台进程、资源核验和新的语音轮次。已发布的 Buddy 1.1.0 需要更新宿主代码，不能只复制技能目录后假定具有独占能力。
+在 BotBuddy 1.3.0 或后续兼容版本中安装本技能，再说“开始成语接龙”。本技能的 [cfg/pkg.yaml](cfg/pkg.yaml) 已配置 `botbuddy.mode: exclusive` 和 `botbuddy.cli` 启动、状态、恢复命令，Buddy 读取后统一处理整局交接，无需增加技能名专用映射。普通技能未声明模式时默认为 `task`。[宿主协议](references/buddy.md) 说明了整局前台进程、资源核验和新的语音轮次。已发布的 Buddy 1.1.0 需要更新宿主代码，不能只复制技能目录后假定具有独占能力。
 
 独立运行时，先退出 Buddy 语音会话，并加载实际控制板的原厂 ROS 环境，然后执行：
 
@@ -72,7 +74,7 @@ python3 main.py play --manage-agent
 
 期限前已开始的完整语句可获得最多 18 秒有界收尾；完整录音的 ASR 与意图判定共用一次最多 30 秒预算，不能分别叠加等待。可理解的回答、解释、求助或调级会刷新应用无回应期限，并在回复播完后重新给 30 秒回答；空识别、噪声、不确定和失败重试保留应用期限，不能无限续命。已收到候选语句时允许上述一次处理宽限，未能确认且原期限已过则直接结束。其他模型处理有独立上限，等待模型时持续接收 ROS 状态；迟到结果在关闭后不能再发声或运动。输入录音只在内存中处理，不保存儿童语音。
 
-全部播报走原厂 PlayMediaFile，按自己的 trace 确认真实结束，再立即开收音窗；文件清理随后完成。120 秒无有效回应直接使用缓存结束语，清理后交还 Buddy，不再等待一次云 TTS。120 秒是退出触发期限；已经提交的音频/动作仍须确认结束和清理，不能保证该秒已完全交还。传输后以及实际提交播放前再次检查期限，过期不提交新的自动提示。原厂播放/动作终态未知时保留恢复记录，不能仅凭停止请求成功声称结束。
+全部播报走原厂 PlayMediaFile，按自己的 trace 确认真实结束，再确认原厂已进入 LISTENING 后开收音窗并开始答题计时；文件清理随后完成。播报后若原厂回到 IDLE，使用 StartVoiceInteraction 恢复监听，不播放唤醒应答；请求成功后仍须收到新的 LISTENING 状态，恢复失败明确报错，不当作用户无回应。120 秒无有效回应直接使用缓存结束语，清理后交还 Buddy，不再等待一次云 TTS。120 秒是退出触发期限；恢复监听不会延长该期限，已经提交的音频/动作仍须确认结束和清理，不能保证该秒已完全交还。传输后以及实际提交播放前再次检查期限，过期不提交新的自动提示。原厂播放/动作终态未知时保留恢复记录，不能仅凭停止请求成功声称结束。
 
 ## 庆祝动作
 
@@ -87,10 +89,10 @@ T1 和 Q1 表情均通过原厂 ROS `PlayEmotion` 服务调用，不使用 HTTP 
 实体动作默认关闭。保存下次开局的设置使用 `python3 main.py motion on` / `motion off`，`motion status` 查看；这些命令不立即驱动机器人。Buddy 安装时须显式指定该游戏的私有配置路径，避免改到独立运行的另一份设置：
 
 ```bash
-python3 ~/.primebuddy/skills/chengyu-chain/main.py \
-  --config ~/.primebuddy/cfg/skills/chengyu-chain/config.yaml \
-  --data-dir ~/.primebuddy/data/chengyu-chain \
-  --runtime-dir ~/.primebuddy/runtime/chengyu-chain motion on
+python3 ~/.botbuddy/skills/chengyu-chain/main.py \
+  --config ~/.botbuddy/cfg/skills/chengyu-chain/config.yaml \
+  --data-dir ~/.botbuddy/data/chengyu-chain \
+  --runtime-dir ~/.botbuddy/runtime/chengyu-chain motion on
 ```
 
 `play --motion on` / `play --motion off` 只覆盖本次运行；打开动作不等于完成现场验收。验收必须确认当前设备身份、现场条件、轨迹幅度、实际时长、自然结束、取消和归位，再在游戏自己的私有配置中设置 `commissioned=true`、匹配 `commissioned_for.series/sku`，分别填写以下验收项：
@@ -135,10 +137,10 @@ python3 -m unittest discover -s tests -v
 
 ## Buddy 技能安装协议 v1（开发约束）
 
-新平台技能在 `cfg/pkg.yaml` 声明 `primebuddy.version: 1`，并必须提供 `primebuddy.cli.configure`。这是统一入口；不要求所有作者使用同一个文件名，作者可自行实现交互向导。例如：
+新平台技能在 `cfg/pkg.yaml` 声明 `botbuddy.version: 1`，并必须提供 `botbuddy.cli.configure`。这是统一入口；不要求所有作者使用同一个文件名，作者可自行实现交互向导。例如：
 
 ```yaml
-primebuddy:
+botbuddy:
   version: 1
   mode: task  # 多轮独占应用使用 exclusive
   cli:
@@ -150,9 +152,9 @@ primebuddy:
 - 向导须可重复运行，保留已有配置和登录态，取消后不得伪装成成功；不在安装阶段起身或执行身体动作。新装配置失败会保留待配置文件但不启用；替换现有版本时配置失败回滚旧安装。平台未勾选的技能不会执行向导或安装依赖。
 - 协议包以自身 CLI 声明为准，不受 Buddy 内置旧技能映射覆盖；用户 `cfg/skill-adapters.yaml` 的显式覆盖仍优先，但须保留配置入口。独占应用还须提供 `status`、`recover` 和前台启动动作，并遵循资源释放约定。
 - 技能通过 CLI 和文件交换数据，不导入 Buddy 内部 Python 模块。配置和持久数据保存在传入目录中，不写入随升级替换的源码目录；依赖固定在技能自己的 `requirements.txt`，由平台隔离安装到技能 `_deps`。
-- `primebuddy.version` 表示宿主交互契约，独立于包顶层的业务 `version`。Buddy 的兼容升级应继续支持 v1；破坏参数、退出码或资源管理语义时必须引入新协议并提供迁移路径。已安装的旧文档技能、旧 setup/适配器继续兼容；正式发行内置技能必须采用 v1，新技能不要依赖旧适配器。
+- `botbuddy.version` 表示宿主交互契约，独立于包顶层的业务 `version`。Buddy 的兼容升级应继续支持 v1；破坏参数、退出码或资源管理语义时必须引入新协议并提供迁移路径。已安装的旧文档技能、旧 setup/适配器继续兼容；正式发行内置技能必须采用 v1，新技能不要依赖旧适配器。
 
-平台升级保留兼容技能的代码、配置和数据，不因 `recommended_version` 更高就替换。未安装技能保持未安装。目标平台不兼容的托管官方技能仍按清单执行事务性配套更新；外部目录不被覆盖，不兼容的启用技能会阻止升级。主动更新兼容技能可在 `primebuddy onboard` 中勾选随包新版本，或用 `primebuddy skill install <包> --replace` 调用其向导。协议兼容不代表不同机器人固件或外部服务已自动通过验收。
+平台升级保留兼容技能的代码、配置和数据，不因 `recommended_version` 更高就替换。未安装技能保持未安装。目标平台不兼容的托管配套技能仍按清单执行事务性配套更新；外部目录不被覆盖，不兼容的启用技能会阻止升级。主动更新兼容技能可在 `botbuddy onboard` 中勾选随包新版本，或用 `botbuddy skill install <包> --replace` 调用其向导。协议兼容不代表不同机器人固件或外部服务已自动通过验收。
 
 
 ### 机载 SDK 与机型适配

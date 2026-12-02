@@ -55,9 +55,19 @@ class ConfigLoader(yaml.SafeLoader):
         return result
 
 
+def buddy_home():
+    explicit = os.environ.get('BOTBUDDY_HOME', os.environ.get('PRIMEBUDDY_HOME'))
+    if explicit is not None:
+        return Path(explicit).expanduser()
+    current, legacy = Path.home() / '.botbuddy', Path.home() / '.primebuddy'
+    if current.exists() and legacy.exists() and current.resolve() != legacy.resolve():
+        raise ValueError('同时存在 ~/.botbuddy 和 ~/.primebuddy，请设置 BOTBUDDY_HOME 明确选择。')
+    return legacy if legacy.exists() else current
+
+
 def skill_data(name='diangetai'):
-    fallback = Path(os.environ.get('PRIMEBUDDY_HOME', Path.home() / '.primebuddy')) / 'data' / name
-    path = Path(os.environ.get('DIANGETAI_DATA', os.environ.get('PRIMEBUDDY_SKILL_DATA', fallback))).expanduser()
+    selected = os.environ.get('DIANGETAI_DATA', os.environ.get('BOTBUDDY_SKILL_DATA', os.environ.get('PRIMEBUDDY_SKILL_DATA')))
+    path = Path(buddy_home() / 'data' / name if selected is None else selected).expanduser()
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)
     return path
@@ -73,8 +83,10 @@ def runtime_dir(data, explicit=None):
 def config_path(data, explicit=None):
     if explicit or os.environ.get('DIANGETAI_CONFIG'):
         return Path(explicit or os.environ['DIANGETAI_CONFIG']).expanduser()
-    legacy = Path(os.environ.get('PRIMEBUDDY_HOME', Path.home() / '.primebuddy')) / 'cfg/skills/diangetai/config.yaml'
-    return Path(os.environ.get('PRIMEBUDDY_SKILL_CONFIG', data / 'config.yaml' if (data / 'config.yaml').exists() else legacy)).expanduser()
+    selected = os.environ.get('BOTBUDDY_SKILL_CONFIG', os.environ.get('PRIMEBUDDY_SKILL_CONFIG'))
+    if selected is not None:
+        return Path(selected).expanduser()
+    return data / 'config.yaml' if (data / 'config.yaml').exists() else buddy_home() / 'cfg/skills/diangetai/config.yaml'
 
 
 def write_config(path, value):

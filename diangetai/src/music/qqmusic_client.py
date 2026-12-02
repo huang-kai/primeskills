@@ -11,7 +11,7 @@ import urllib.parse
 from ..support import read_json, write_json, skill_data
 from ..support import measure
 
-logger = logging.getLogger('primebuddy.skills.diangetai.qqmusic_client')
+logger = logging.getLogger('botbuddy.skills.diangetai.qqmusic_client')
 
 
 def device_path(data=None):

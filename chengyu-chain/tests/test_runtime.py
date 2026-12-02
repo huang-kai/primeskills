@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -14,6 +15,14 @@ from chengyu_game.support import AudioError, Cancelled, SetupError, exclusive, w
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_status_import_does_not_load_game_or_pronunciation_dictionary(self):
+        source = Path(__file__).resolve().parents[1] / 'src'
+        code = ('import sys; sys.path.insert(0, ' + repr(str(source)) + '); '
+                'from chengyu_game import runtime; '
+                'assert "chengyu_game.game" not in sys.modules; '
+                'assert "pypinyin" not in sys.modules')
+        subprocess.run([sys.executable, '-B', '-c', code], check=True)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -80,7 +89,7 @@ class RuntimeTests(unittest.TestCase):
 
         self.preflight = install('chengyu_game.runtime.check_play', return_value={'status': 'success'})
         install('chengyu_game.runtime.Models', return_value=Mock())
-        self.session_factory = install('chengyu_game.runtime.Session', return_value=self.session)
+        self.session_factory = install('chengyu_game.session.Session', return_value=self.session)
         install('chengyu_game.robot.device.detect_device', return_value=SimpleNamespace(series='T1', sku='T1-2X'))
         self.parent = install('chengyu_game.runtime.os.getppid', return_value=42)
         self.robot_factory = install('chengyu_game.robot.transport.Robot', side_effect=robot_factory)

@@ -65,6 +65,9 @@ class Session:
         self.waiting_for_answer = False
 
     def listen(self, reset_question=False):
+        self.check_inactivity()
+        self.voice.prepare_listening()
+        self.check_inactivity()
         now = self.clock()
         if not self.inactivity_deadline:
             self.inactivity_deadline = now + 120

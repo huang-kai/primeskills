@@ -25,7 +25,7 @@ compatibility: 需要 T1/Q1 原厂 ROS 环境、媒体接口和有效 QQ 登录�
    python3 main.py play --artist 周杰伦 --song 晴天
    ```
 
-   在 PrimeBuddy 中执行时，先读取 [宿主调用说明](references/buddy.md)，使用已映射到独立 CLI 的播放工具。
+   在 BotBuddy 中执行时，先读取 [宿主调用说明](references/buddy.md)，使用已映射到独立 CLI 的播放工具。
 3. 等待搜索、取流、缓冲、播放结束和已开启的联动清理。任务未完成时，不提前宣布播放完成。
 4. 按真实执行结果回复；需要继续点歌时，再确认下一首的歌手或歌名。
 
@@ -48,4 +48,4 @@ compatibility: 需要 T1/Q1 原厂 ROS 环境、媒体接口和有效 QQ 登录�
 ## 参考
 
 - [安装、独立命令与配置](README.md)
-- [PrimeBuddy 调用、结果与联动限制](references/buddy.md)：仅在使用该宿主或需要核对当前限制时读取。
+- [BotBuddy 调用、结果与联动限制](references/buddy.md)：仅在使用该宿主或需要核对当前限制时读取。

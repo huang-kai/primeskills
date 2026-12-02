@@ -9,7 +9,10 @@ import urllib.parse
 import urllib.request
 import wave
 
+from pathlib import Path
+
 from .configuration import validate_config
+from .protocols import speech_protocol, tts_request
 
 
 class ProviderError(RuntimeError):
@@ -20,14 +23,16 @@ class ProviderNetworkError(ProviderError):
     pass
 
 
+class _JsonModeUnsupported(ProviderError):
+    pass
+
+
 class _NoSpeech(ProviderError):
     pass
 
 
 CHAT_PATH = '/compatible-mode/v1/chat/completions'
 ASR_PATH = '/api/v1/services/aigc/multimodal-generation/generation'
-TTS_PATH = '/api/v1/services/audio/tts/SpeechSynthesizer'
-ASR_SAMPLE = 'https://dashscope.oss-cn-beijing.aliyuncs.com/audios/welcome.mp3'
 ASR_CONTEXT = ('儿童成语接龙。成语、同音字、前后鼻音、解释含义、提高难度、降低难度、'
                '初级、中级、高级、结束成语接龙、不想玩了。')
 MAX_AUDIO = 4 * 1024 * 1024
@@ -92,6 +97,7 @@ class Models:
         self.config = validate_config(config)
         self.base_url = 'https://' + self.config['api_host']
         self.timeout = self.config.get('timeout_seconds', 30)
+        self.use_json_mode = True
 
     def _read(self, request, limit, *, stage='云接口'):
         try:
@@ -99,7 +105,7 @@ class Models:
                 data = response.read(limit + 1)
         except urllib.error.HTTPError as error:
             if (stage == 'ASR 识别' and error.code == 400
-                    and self.config['models']['asr'] == 'qwen-audio-3.1-asr-flash'):
+                    and speech_protocol('asr', self.config['models']['asr']) == 'multimodal'):
                 try:
                     raw = error.read(4097)
                     detail = json.loads(raw) if len(raw) <= 4096 else None
@@ -108,6 +114,21 @@ class Models:
                 if (isinstance(detail, dict) and detail.get('code') == 'CLIENT_ERROR'
                         and detail.get('message') == 'ASR_RESPONSE_HAVE_NO_WORDS'):
                     raise _NoSpeech() from None
+            if stage == 'LLM JSON 模式' and error.code == 400:
+                # 只在服务端明确拒绝可选参数时改用普通对话，调用结果仍须是完整 JSON 对象。
+                try:
+                    raw = error.read(4097)
+                    detail = json.loads(raw) if len(raw) <= 4096 else {}
+                    reason = detail.get('error', detail) if isinstance(detail, dict) else {}
+                    if isinstance(reason, dict):
+                        message = str(reason.get('message', '')).lower()
+                        named = reason.get('param') == 'response_format' or 'response_format' in message
+                        unsupported = reason.get('code') == 'unsupported_parameter' or any(
+                            word in message for word in ('not support', 'unsupported', 'unknown parameter', 'not allowed'))
+                        if named and unsupported:
+                            raise _JsonModeUnsupported() from None
+                except (ValueError, OSError, http.client.HTTPException):
+                    pass
             hints = {401: '请核对密钥与地域', 403: '请核对模型权限',
                      404: '请核对模型和服务地址', 429: '请核对余额、配额或限流'}
             if stage == 'TTS 合成':
@@ -134,10 +155,15 @@ class Models:
     def complete(self, messages):
         model = self.config['models']['llm']
         body = {'model': model, 'messages': messages, 'stream': False, 'temperature': 0,
-                'max_tokens': 2000, 'response_format': {'type': 'json_object'}}
-        if model in ('qwen-plus', 'qwen-flash'):
-            body['enable_thinking'] = False
-        result = self._post(CHAT_PATH, body)
+                'max_tokens': 2000, 'enable_thinking': False}
+        if self.use_json_mode:
+            body['response_format'] = {'type': 'json_object'}
+        try:
+            result = self._post(CHAT_PATH, body, stage='LLM JSON 模式' if self.use_json_mode else 'LLM')
+        except _JsonModeUnsupported:
+            self.use_json_mode = False
+            del body['response_format']
+            result = self._post(CHAT_PATH, body, stage='LLM')
         try:
             choice = result['choices'][0]
             if choice['finish_reason'] != 'stop' or choice['message'].get('tool_calls'):
@@ -151,8 +177,11 @@ class Models:
 
     def _recognize(self, audio, audio_format='wav'):
         model = self.config['models']['asr']
+        protocol = speech_protocol('asr', model)
+        if protocol not in ('chat', 'multimodal'):
+            raise ProviderError('当前 ASR 模型的调用协议尚未适配，请在配置向导中选择其他模型。')
         messages = [{'role': 'user', 'content': [{'type': 'input_audio', 'input_audio': {'data': audio}}]}]
-        if model == 'qwen3-asr-flash':
+        if protocol == 'chat':
             messages.insert(0, {'role': 'system', 'content': ASR_CONTEXT})
             result = self._post(CHAT_PATH, {'model': model, 'messages': messages, 'stream': False,
                                 'asr_options': {'language': 'zh', 'enable_itn': False}})
@@ -166,7 +195,7 @@ class Models:
             except _NoSpeech:
                 return ''
         try:
-            if model == 'qwen3-asr-flash':
+            if protocol == 'chat':
                 choice = result['choices'][0]
                 if choice['finish_reason'] != 'stop':
                     raise ValueError()
@@ -186,14 +215,33 @@ class Models:
 
     def transcribe(self, wav_bytes):
         _wav(wav_bytes, 16000, 30)
+        model = self.config['models']['asr']
+        protocol = speech_protocol('asr', model)
+        if protocol in ('qwen-ws', 'inference-ws'):
+            from . import realtime
+            try:
+                return realtime.recognize_pcm(self.config['api_host'], self.config['api_key'], model,
+                                              protocol, wav_bytes, self.timeout)
+            except realtime.RealtimeNetworkError as error:
+                raise ProviderNetworkError(str(error)) from None
+            except realtime.RealtimeError as error:
+                raise ProviderError(str(error)) from None
         return self._recognize('data:audio/wav;base64,' + base64.b64encode(wav_bytes).decode())
 
     def synthesize(self, text):
         if not isinstance(text, str) or not text.strip() or len(text) > 100:
             raise ProviderError('每段播报须为 1 至 100 字。')
-        result = self._post(TTS_PATH, {'model': self.config['models']['tts'], 'input': {
-            'text': text, 'voice': self.config['voice'], 'format': 'wav', 'sample_rate': 24000,
-            'language_hints': ['zh']}}, stage='TTS 合成')
+        if speech_protocol('tts', self.config['models']['tts']) == 'qwen-ws':
+            from . import realtime
+            try:
+                return _tts_wav(realtime.synthesize(self.config['api_host'], self.config['api_key'],
+                                self.config['models']['tts'], self.config['voice'], text, self.timeout))
+            except realtime.RealtimeNetworkError as error:
+                raise ProviderNetworkError(str(error)) from None
+            except realtime.RealtimeError as error:
+                raise ProviderError(str(error)) from None
+        path, body = tts_request(self.config['models']['tts'], self.config['voice'], text)
+        result = self._post(path, body, stage='TTS 合成')
         try:
             if result['output']['finish_reason'] != 'stop':
                 raise ValueError()
@@ -207,7 +255,7 @@ class Models:
         """显式执行三项有界云检查，不录音、不播放、不调用机器人。"""
         operations = {
             'llm': lambda: self.complete([{'role': 'user', 'content': '仅返回 JSON：{"ok":true}'}]),
-            'asr': lambda: self._recognize(ASR_SAMPLE, 'mp3'),
+            'asr': lambda: self.transcribe((Path(__file__).resolve().parents[2] / 'resource/voice/connection-check.wav').read_bytes()),
             'tts': lambda: self.synthesize('成语接龙语音检查。'),
         }
         results = {}

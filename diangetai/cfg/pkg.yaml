@@ -1,10 +1,10 @@
 user_id: robot_local
-version: 0.4.1
+version: 0.4.3
 sdk_version: v1.0.0
 package_name: diangetai
-author: PrimeBuddy
+author: BotBuddy
 description: 按配置时长播放歌曲，可联动T1/Q1 当前姿态的舞蹈、表情和灯光。
-primebuddy:
+botbuddy:
   version: 1
   mode: task
   cli:

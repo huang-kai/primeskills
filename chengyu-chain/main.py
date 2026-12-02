@@ -57,7 +57,7 @@ def main(argv=None):
             from chengyu_game.simulation import simulate
             result = simulate()
         elif args.command == 'configure':
-            config = configure(Console(), path, buddy_home=os.environ.get('PRIMEBUDDY_HOME'))
+            config = configure(Console(), path, buddy_home=os.environ.get('BOTBUDDY_HOME', os.environ.get('PRIMEBUDDY_HOME')))
             try:
                 app.cache_ending(Models(config), data)
             except ProviderError as error:

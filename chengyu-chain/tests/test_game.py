@@ -47,6 +47,29 @@ def started(*responses, first=START):
 
 
 class GameTests(unittest.TestCase):
+    def test_complete_idiom_input_supplies_local_sound_hint_without_deciding_validity(self):
+        game, model = started(accepted())
+        game.respond('一马当先。')
+        request = json.loads(model.calls[-1][-1]['content'])
+        self.assertEqual(request['pronunciation_hint'], {
+            'text': '一马当先', 'pinyin': ['yi', 'ma', 'dan', 'xian'], 'matches_required': True})
+        game, model = started({'intent': 'answer', 'verdict': 'not_idiom'})
+        game.respond('意意意意')
+        self.assertTrue(json.loads(model.calls[-1][-1]['content'])['pronunciation_hint']['matches_required'])
+        self.assertEqual(game.snapshot()['total_successes'], 0)
+
+    def test_full_sentence_hints_only_unique_matching_fragment_without_replacing_input(self):
+        game, model = started(accepted())
+        game.respond('我接一马当先')
+        request = json.loads(model.calls[-1][-1]['content'])
+        self.assertEqual(request['pronunciation_hint']['text'], '一马当先')
+        self.assertEqual(request['utterance'], '我接一马当先')
+
+    def test_multiple_candidates_do_not_get_an_arbitrary_sound_hint(self):
+        game, model = started({'intent': 'answer', 'verdict': 'uncertain'})
+        game.respond('一马当先还是一心一意')
+        self.assertNotIn('pronunciation_hint', json.loads(model.calls[-1][-1]['content']))
+
     def test_constructor_does_not_call_model_and_start_prompts_complete_idiom(self):
         model = Model({'intent': 'start', 'idiom': START})
         game = Game(model)

@@ -7,7 +7,7 @@ from pathlib import Path
 from .support import AudioError, SetupError
 from .configuration.playback import playback_seconds, effects_enabled
 
-logger = logging.getLogger('primebuddy.skills.diangetai.skill')
+logger = logging.getLogger('botbuddy.skills.diangetai.skill')
 
 
 def validate(args):

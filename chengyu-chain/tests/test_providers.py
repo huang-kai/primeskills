@@ -68,6 +68,23 @@ class ProviderTests(unittest.TestCase):
                 self.models.complete([])
             self.assertNotIn('private-test-key', str(caught.exception))
 
+    def test_new_qwen_model_uses_direct_answer_for_realtime_game(self):
+        self.config['models']['llm'] = 'qwen3.8-max'
+        opener = self.opener([completion()])
+        Models(self.config).complete([{'role': 'user', 'content': 'JSON'}])
+        body = json.loads(opener.open.call_args.args[0].data)
+        self.assertIs(body.get('enable_thinking'), False)
+
+    def test_tg_without_json_mode_still_uses_and_validates_json_text(self):
+        error = urllib.error.HTTPError('https://test', 400, '', {}, io.BytesIO(
+            b'{"error":{"param":"response_format","message":"unsupported"}}'))
+        with patch('urllib.request.build_opener') as build:
+            client = build.return_value.open
+            client.side_effect = [error, io.BytesIO(json.dumps(completion('{"ok":true}')).encode())]
+            self.assertEqual(self.models.complete([{'role':'user','content':'return JSON'}]), {'ok':True})
+        self.assertIn('response_format', json.loads(client.call_args_list[0].args[0].data))
+        self.assertNotIn('response_format', json.loads(client.call_args_list[1].args[0].data))
+
     def test_asr_uses_base64_wav_without_environment_key(self):
         opener = self.opener([completion('一心一意')])
         with patch.dict(os.environ, {'DASHSCOPE_API_KEY': 'wrong-key'}):
@@ -129,6 +146,12 @@ class ProviderTests(unittest.TestCase):
         request = opener.open.call_args.args[0]
         self.assertTrue(request.full_url.endswith('/multimodal-generation/generation'))
         self.assertEqual(json.loads(request.data)['parameters']['sample_rate'], 16000)
+
+    def test_unknown_asr_protocol_does_not_send_a_guess(self):
+        self.config['models']['asr'] = 'future-asr'
+        with patch('urllib.request.build_opener') as opener, self.assertRaisesRegex(ProviderError, '协议尚未适配'):
+            Models(self.config).transcribe(wav())
+        opener.assert_not_called()
 
     def test_native_asr_uses_full_text_without_repeating_sentence_and_checks_types(self):
         self.config['models']['asr'] = 'qwen-audio-3.1-asr-flash'

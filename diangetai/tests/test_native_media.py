@@ -28,7 +28,7 @@ class AudioOutputTests(unittest.TestCase):
             def close(self): events.append('node_close')
         class Prepared:
             def __init__(self, *args, **kwargs):
-                self.path, self.seconds, self.limited = '/tmp/primebuddy-audio-test/audio.wav', 60, True
+                self.path, self.seconds, self.limited = '/tmp/botbuddy-audio-test/audio.wav', 60, True
                 events.append('prepare')
             def wait_ready(self, checkpoint): checkpoint()
             def close(self): events.append('file_cleanup')

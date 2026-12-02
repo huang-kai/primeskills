@@ -5,7 +5,7 @@ import re
 import threading
 import unicodedata
 
-from .phonetics import sound as _sound, matching_transcription
+from .phonetics import sound as _sound, matching_transcription, pronunciation
 from .speech import render_speech, validate_speech
 
 LEVELS = ('初级', '中级', '高级')
@@ -56,7 +56,9 @@ operation=respond 时按用户意图，只能返回以下其中一种准确结�
 11. 明确只是无意义噪声、没有向机器人表达内容：{"intent":"noise"}。
     合理但错误的回答、求助、调级、退出都不是噪声；不要借此忽略用户的游戏输入。
 解释、提示和澄清均不要宣布换题、升级、答对或结束；状态和接字提示由程序补上。
-不要添加额外字段，不自行计分、操作设备或发出身体动作指令。'''
+不要添加额外字段，不自行计分、操作设备或发出身体动作指令。
+pronunciation_hint 是程序规范化后的字音提示，不保证它是成语。若用户确实用该成语作答，
+matches_required=true 表示首音符合接龙规则，应返回 valid 和下一成语；不要重新按汉字或声调判 wrong_sound。'''
 
 
 @dataclass(frozen=True)
@@ -224,10 +226,22 @@ class Game:
         state = self.snapshot()
         if self._word:
             state['last_meaning'] = self._word.meaning
+        request = {'operation': operation, 'state': state, 'utterance': text}
+        candidate = _spoken_text(text)
+        if operation == 'respond' and 4 <= len(candidate) <= 20:
+            hints = {}
+            for match in re.finditer(r'(?=([\u3400-\u9fff]{4}))', candidate):
+                fragment = match[1]
+                sounds = pronunciation(fragment)
+                if sounds and (len(candidate) == 4 or sounds[0] == state['required_pinyin']):
+                    hints[fragment] = {'text': fragment, 'pinyin': sounds,
+                                       'matches_required': sounds[0] == state['required_pinyin']}
+            # 只提示唯一片段的字音；成语存在性、否定和选择意图仍由模型判断。
+            if len(hints) == 1:
+                request['pronunciation_hint'] = next(iter(hints.values()))
         return [
             {'role': 'system', 'content': SYSTEM},
-            {'role': 'user', 'content': json.dumps(
-                {'operation': operation, 'state': state, 'utterance': text}, ensure_ascii=False)},
+            {'role': 'user', 'content': json.dumps(request, ensure_ascii=False)},
         ]
 
     def start(self, *, before_commit=None):

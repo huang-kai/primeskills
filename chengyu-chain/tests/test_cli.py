@@ -64,6 +64,8 @@ class CliTests(unittest.TestCase):
             output = io.StringIO()
             with patch.object(CLI, 'Console', return_value=ui), \
                     patch('chengyu_game.configuration._buddy_defaults', return_value=None), \
+                    patch('chengyu_game.catalog.list_models', return_value={role: [model] for role, model in DEFAULTS['models'].items()}), \
+                    patch('chengyu_game.voices.list_voices', return_value={'longanlingxin': '龙安灵心'}), \
                     patch('urllib.request.build_opener', return_value=opener), redirect_stdout(output):
                 code = CLI.main(['--data-dir', str(data), 'configure'])
             result = json.loads(output.getvalue())

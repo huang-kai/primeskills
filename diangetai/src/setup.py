@@ -7,6 +7,7 @@ from .music.qqmusic_client import (
 )
 from .configuration.playback import configure_playback, DEFAULTS
 from .configuration.qr import show_qr
+from .configuration.models import show_buddy_models
 
 
 async def login(ui, data):
@@ -33,6 +34,7 @@ async def login(ui, data):
 
 
 def setup(ui, data, config):
+    show_buddy_models(ui)
     ui.info('点歌台 · QQ 音乐账号配置')
     while True:
         try:

@@ -5,7 +5,6 @@ from pathlib import Path
 
 from .configuration import load_config
 from .providers import Models
-from .session import Session, synthesize
 from .support import AudioError, Cancelled, exclusive, frontend_lock, is_running, measure, progress, read_json, write_json
 
 RECORDS = ('media.json', 'effects.json', 'agent_mode.json', 'session.json')
@@ -27,6 +26,7 @@ def status(runtime):
 
 def cache_ending(models, data):
     import tempfile
+    from .session import synthesize
     audio = synthesize(models, '成语接龙结束啦，我们下次再一起玩吧！')
     fd, temporary = tempfile.mkstemp(prefix='.ending-', dir=data)
     try:
@@ -69,6 +69,7 @@ def check_play(config, data, runtime):
 
 
 def play(config, data, runtime, checkpoint, *, hosted=False, manage_agent=False, motion_enabled=None):
+    from .session import Session
     from .robot.device import detect_device
     from .robot.transport import Robot
     from .robot.native_media import NativeMedia

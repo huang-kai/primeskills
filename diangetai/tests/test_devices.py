@@ -139,13 +139,13 @@ class FacadeTests(unittest.TestCase):
 
 
 class IndependenceTests(unittest.TestCase):
-    def test_business_and_robot_modules_do_not_import_primebuddy(self):
+    def test_business_and_robot_modules_do_not_import_botbuddy(self):
         for path in (ROOT / 'src').rglob('*.py'):
             tree = ast.parse(path.read_text())
             for node in ast.walk(tree):
                 names = ([node.module or ''] if isinstance(node, ast.ImportFrom)
                          else [a.name for a in node.names] if isinstance(node, ast.Import) else [])
-                self.assertFalse(any(name == 'primebuddy' or name.startswith('primebuddy.') for name in names), str(path))
+                self.assertFalse(any(name == 'botbuddy' or name.startswith('botbuddy.') for name in names), str(path))
 
     def test_standalone_check_and_simulation_block_framework_imports(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -153,14 +153,14 @@ class IndependenceTests(unittest.TestCase):
                 code = '''import importlib.abc,runpy,sys
 class Block(importlib.abc.MetaPathFinder):
  def find_spec(self, fullname, path=None, target=None):
-  if fullname=='primebuddy' or fullname.startswith('primebuddy.'):
+  if fullname=='botbuddy' or fullname.startswith('botbuddy.'):
    raise AssertionError('framework dependency')
 sys.meta_path.insert(0,Block())
 sys.argv=''' + repr([str(ROOT / 'main.py'), *arguments]) + '''
 runpy.run_path(sys.argv[0],run_name='__main__')
 '''
-                env = dict(os.environ, DIANGETAI_DATA=directory, PRIMEBUDDY_HOME=directory,
-                           PRIMEBUDDY_SKILL_CONFIG=str(Path(directory) / 'config.yaml'))
+                env = dict(os.environ, DIANGETAI_DATA=directory, BOTBUDDY_HOME=directory,
+                           BOTBUDDY_SKILL_CONFIG=str(Path(directory) / 'config.yaml'))
                 env.pop('PYTHONPATH', None)
                 result = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True,
                                         env=env, timeout=10)

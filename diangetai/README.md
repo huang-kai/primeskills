@@ -2,7 +2,7 @@
 
 点歌台支持启元 T1/Q1，可独立播放 QQ 音乐，也可由语音助手调用。指定歌手或歌名即可点歌，播放时长和可选舞蹈、表情、灯光联动使用技能自己的配置。
 
-当前准备包版本 **0.4.1**。业务程序不导入 PrimeBuddy，也不要求宿主传入 Context 或播放器。原厂 SDK、歌曲转码、播放生命周期与清理由技能自己管理。
+当前准备包版本 **0.4.3**。业务程序不导入 BotBuddy，也不要求宿主传入 Context 或播放器。原厂 SDK、歌曲转码、播放生命周期与清理由技能自己管理。
 
 ## 独立安装与配置
 
@@ -54,7 +54,7 @@ python3 main.py --config /path/config.yaml \
 | `--data-dir` | `DIANGETAI_DATA` | QQ 登录态与私有数据 |
 | `--runtime-dir` | `DIANGETAI_RUNTIME` | 本技能最终运行目录，存放进程锁和恢复记录 |
 
-默认数据目录保留 `~/.primebuddy/data/diangetai`，以复用已有登录；该路径名称不代表需要安装框架。运行目录默认是数据目录下的 `runtime/`。配置优先使用显式路径或技能环境变量，否则复用数据目录已有 `config.yaml` 或旧 `~/.primebuddy/cfg/skills/diangetai/config.yaml`。旧 `PRIMEBUDDY_*` 环境变量仅用于已有部署的数据兼容。
+默认数据目录保留 `~/.botbuddy/data/diangetai`，以复用已有登录；该路径名称不代表需要安装框架。运行目录默认是数据目录下的 `runtime/`。配置优先使用显式路径或技能环境变量，否则复用数据目录已有 `config.yaml` 或旧 `~/.botbuddy/cfg/skills/diangetai/config.yaml`。旧 `BOTBUDDY_*` 环境变量仅用于已有部署的数据兼容。
 
 同一台设备的配置和播放须使用同一个数据目录。升级或重装时保留其中的 `device.json`（设备身份与会话）和 `credential.json`（完整登录及刷新凭据）；不要把设备文件当作临时缓存删除，也不要把同一身份复制给其他机器。文件权限为 `600`，目录权限为 `700`，发布包不包含这些私有数据。
 
@@ -92,18 +92,18 @@ python3 main.py --runtime-dir /path/runtime recover
 - Q1 只接受稳定 `BIPED_WALK_RUN(1002)`。音乐真实开始后切入原厂全身控制模式，随机轮换预设跳舞 A/B/C（3046/3047/3048），每段原厂任务确认完成才开始下一段，不连续重复同一段。音乐结束后提交默认姿态并确认完成，再恢复 1002 静止；不从被动或躺姿自动起身。2026-10-20 的 60 秒正式 CLI 实测连续执行 13 段并成功归位，用户确认三个动作幅度合适、全程与结束站立正常。该轮未重测宿主语音和播完续听。原厂接口和限制见 [Q1 预设联动](references/q1-motion.md)。
 - 正常退出时恢复本轮入口模式、表情和自身控制的灯光；从趴卧起身后保持站立。恢复未确认时拒绝再次联动，保留记录。
 
-## 接入 PrimeBuddy
+## 接入 BotBuddy
 
-本版本配套 PrimeBuddy 1.2.0。框架声明的点歌台兼容范围为 `>=0.4.0, <0.5.0`，推荐 `0.4.1`；后续以目标框架的 `release.json` 为准。首次安装技能：
+本版本配套 BotBuddy 1.3.1。框架声明的点歌台兼容范围为 `>=0.4.0, <0.5.0`，推荐 `0.4.3`；后续以目标框架的 `release.json` 为准。首次安装技能：
 
 ```bash
-primebuddy skill install ./diangetai-0.4.1.rpk
-primebuddy skill configure diangetai
+botbuddy skill install ./diangetai-0.4.3.rpk
+botbuddy skill configure diangetai
 ```
 
 宿主适配定义在 Buddy 自己的配置中，将参数、资源、期限、预检和恢复命令映射到本技能已有 CLI。技能的 `cfg/pkg.yaml` 只保留包信息，不声明 Buddy Python 入口。详细分工见 [宿主接入说明](references/buddy.md)。
 
-已有托管安装时，先退出语音会话，再用 `primebuddy update --check` 检查，使用 `primebuddy update` 联合更新框架与已安装技能；原配置、QQ 登录、设备身份和启用状态保持。旧框架 1.0.0 尚无更新命令，首次须在原安装板解压新框架包并运行 `source ./scripts/install.sh`。外部源码目录由用户自行更新，更新器只检查和提示。旧点歌台 0.3.0 不能继续使用新版 Buddy 的 CLI 适配；独立使用本技能不要求安装 Buddy。
+已有托管安装时，先退出语音会话，再用 `botbuddy update --check` 检查，使用 `botbuddy update` 更新框架并保留仍兼容的已安装技能；原配置、QQ 登录、设备身份和启用状态保持。旧框架 1.0.0 尚无更新命令，首次须在原安装板解压新框架包并运行 `source ./scripts/install.sh`。外部源码目录由用户自行更新，更新器只检查和提示。旧点歌台 0.3.0 不能继续使用新版 Buddy 的 CLI 适配；独立使用本技能不要求安装 Buddy。
 
 ## 开发与验证
 
@@ -114,7 +114,7 @@ python3 main.py --check
 python3 -m unittest discover -s tests -v
 ```
 
-每个播放进程在提交 RPC 前等待媒体状态订阅匹配；Humble 缺少 Python 匹配计数接口时使用同版公开 rcl 只读 API，不能取得匹配证据时不播放。测试使用模拟接口，不登录账号或控制机器人；新子进程的 DDS 匹配与取消终态仍需实机回归，模拟通过不能当作实机验收。由框架源码目录运行 `python3 src/primebuddy/tools/build_release.py --skill ../primebuddy-skills/diangetai` 可打 RPK；包内携带 README 和 LICENSE，不含私有配置与登录态。
+每个播放进程在提交 RPC 前等待媒体状态订阅匹配；Humble 缺少 Python 匹配计数接口时使用同版公开 rcl 只读 API，不能取得匹配证据时不播放。测试使用模拟接口，不登录账号或控制机器人；新子进程的 DDS 匹配与取消终态仍需实机回归，模拟通过不能当作实机验收。由框架源码目录运行 `python3 src/botbuddy/tools/build_release.py --skill ../BotSkills/diangetai` 可打 RPK；包内携带 README 和 LICENSE，不含私有配置与登录态。
 
 ## 开源协议
 
@@ -122,10 +122,10 @@ python3 -m unittest discover -s tests -v
 
 ## Buddy 技能安装协议 v1（开发约束）
 
-新平台技能在 `cfg/pkg.yaml` 声明 `primebuddy.version: 1`，并必须提供 `primebuddy.cli.configure`。这是统一入口；不要求所有作者使用同一个文件名，作者可自行实现交互向导。例如：
+新平台技能在 `cfg/pkg.yaml` 声明 `botbuddy.version: 1`，并必须提供 `botbuddy.cli.configure`。这是统一入口；不要求所有作者使用同一个文件名，作者可自行实现交互向导。例如：
 
 ```yaml
-primebuddy:
+botbuddy:
   version: 1
   mode: task  # 多轮独占应用使用 exclusive
   cli:
@@ -137,9 +137,9 @@ primebuddy:
 - 向导须可重复运行，保留已有配置和登录态，取消后不得伪装成成功；不在安装阶段起身或执行身体动作。新装配置失败会保留待配置文件但不启用；替换现有版本时配置失败回滚旧安装。平台未勾选的技能不会执行向导或安装依赖。
 - 协议包以自身 CLI 声明为准，不受 Buddy 内置旧技能映射覆盖；用户 `cfg/skill-adapters.yaml` 的显式覆盖仍优先，但须保留配置入口。独占应用还须提供 `status`、`recover` 和前台启动动作，并遵循资源释放约定。
 - 技能通过 CLI 和文件交换数据，不导入 Buddy 内部 Python 模块。配置和持久数据保存在传入目录中，不写入随升级替换的源码目录；依赖固定在技能自己的 `requirements.txt`，由平台隔离安装到技能 `_deps`。
-- `primebuddy.version` 表示宿主交互契约，独立于包顶层的业务 `version`。Buddy 的兼容升级应继续支持 v1；破坏参数、退出码或资源管理语义时必须引入新协议并提供迁移路径。已安装的旧文档技能、旧 setup/适配器继续兼容；正式发行内置技能必须采用 v1，新技能不要依赖旧适配器。
+- `botbuddy.version` 表示宿主交互契约，独立于包顶层的业务 `version`。Buddy 的兼容升级应继续支持 v1；破坏参数、退出码或资源管理语义时必须引入新协议并提供迁移路径。已安装的旧文档技能、旧 setup/适配器继续兼容；正式发行内置技能必须采用 v1，新技能不要依赖旧适配器。
 
-平台升级保留兼容技能的代码、配置和数据，不因 `recommended_version` 更高就替换。未安装技能保持未安装。目标平台不兼容的托管官方技能仍按清单执行事务性配套更新；外部目录不被覆盖，不兼容的启用技能会阻止升级。主动更新兼容技能可在 `primebuddy onboard` 中勾选随包新版本，或用 `primebuddy skill install <包> --replace` 调用其向导。协议兼容不代表不同机器人固件或外部服务已自动通过验收。
+平台升级保留兼容技能的代码、配置和数据，不因 `recommended_version` 更高就替换。未安装技能保持未安装。目标平台不兼容的托管配套技能仍按清单执行事务性配套更新；外部目录不被覆盖，不兼容的启用技能会阻止升级。主动更新兼容技能可在 `botbuddy onboard` 中勾选随包新版本，或用 `botbuddy skill install <包> --replace` 调用其向导。协议兼容不代表不同机器人固件或外部服务已自动通过验收。
 
 
 ### 机载 SDK 与机型适配

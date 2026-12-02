@@ -1,10 +1,10 @@
 user_id: robot_local
-version: 0.2.0
+version: 0.2.2
 sdk_version: v1.0.0
 package_name: chengyu-chain
 author: KK
 description: 独立前台语音成语接龙，支持解释、分级、同音接龙和两分钟无回应退出。
-primebuddy:
+botbuddy:
   version: 1
   mode: exclusive
   cli:

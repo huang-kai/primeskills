@@ -7,7 +7,7 @@ import time
 from ..support import AudioError, read_json, write_json
 from .motion_profiles import T1_PROFILES, validate_t1_resource
 
-logger = logging.getLogger('primebuddy.skills.diangetai.music_effects')
+logger = logging.getLogger('botbuddy.skills.diangetai.music_effects')
 
 # 来自当前 T1 部署接口的枚举；动作、运行状态和灯光模式不是同一套编号。
 QUAD_STAND_ACTION = 101

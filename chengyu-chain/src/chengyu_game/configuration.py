@@ -8,7 +8,7 @@ import tempfile
 
 import yaml
 
-from .voices import TTS_DEFAULT_VOICES, VOICES, voice_label
+from .protocols import MODEL_ID, VOICE_ID, speech_protocol
 from .speech import CONFIGURABLE_SPEECH, SpeechError, validate_speech
 
 
@@ -16,18 +16,17 @@ class ConfigError(ValueError):
     pass
 
 
+class ReselectTts(ConfigError):
+    pass
+
+
 class ConfigureCancelled(ConfigError):
     pass
 
 
-MODELS = {
-    'asr': ('qwen3-asr-flash', 'qwen-audio-3.1-asr-flash'),
-    'llm': ('qwen-plus', 'qwen-flash', 'qwen-turbo', 'qwen-max'),
-    'tts': ('qwen-audio-3.0-tts-plus', 'qwen-audio-3.0-tts-flash',
-            'qwen-audio-3.1-tts-plus', 'qwen-audio-3.1-tts-flash'),
-}
+ROLES = ('asr', 'llm', 'tts')
 DEFAULTS = {'provider': 'qianwen', 'api_host': 'dashscope.aliyuncs.com', 'api_key': '',
-            'models': {role: names[0] for role, names in MODELS.items()},
+            'models': {'asr': 'qwen3-asr-flash', 'llm': 'qwen-plus', 'tts': 'qwen-audio-3.0-tts-plus'},
             'voice': 'longanlingxin', 'timeout_seconds': 30, 'speech': dict(CONFIGURABLE_SPEECH)}
 
 
@@ -41,9 +40,13 @@ class ConfigLoader(yaml.SafeLoader):
         return result
 
 
-def validate_config(config, *, require_key=True):
-    if not isinstance(config, dict) or config.get('provider') != 'qianwen':
-        raise ConfigError('首版仅支持 qianwen provider。')
+def normalize_host(host):
+    if not isinstance(host, str):
+        raise ConfigError('API Host 须为域名文本。')
+    return host.strip().lower().removeprefix('https://').rstrip('/')
+
+
+def validate_connection(config, *, require_key=True):
     host = config.get('api_host')
     if not isinstance(host, str) or (host != 'dashscope.aliyuncs.com' and not re.fullmatch(
             r'[a-zA-Z0-9][a-zA-Z0-9-]{0,62}\.cn-beijing\.maas\.aliyuncs\.com', host)):
@@ -52,11 +55,18 @@ def validate_config(config, *, require_key=True):
     if (not isinstance(key, str) or len(key) > 4096 or any(c.isspace() for c in key)
             or any(ord(c) < 32 or ord(c) > 126 for c in key) or require_key and not key):
         raise ConfigError('请配置游戏自己的有效 API Key。')
+
+
+def validate_config(config, *, require_key=True):
+    if not isinstance(config, dict) or config.get('provider') != 'qianwen':
+        raise ConfigError('首版仅支持 qianwen provider。')
+    validate_connection(config, require_key=require_key)
     models = config.get('models')
-    if not isinstance(models, dict) or any(models.get(role) not in names for role, names in MODELS.items()):
-        raise ConfigError('所选 ASR、LLM 或 TTS 模型尚未适配。')
+    if not isinstance(models, dict) or any(not isinstance(models.get(role), str)
+            or not re.fullmatch(MODEL_ID, models[role]) for role in ROLES):
+        raise ConfigError('请为 ASR、LLM、TTS 选择有效的模型名称。')
     voice = config.get('voice')
-    if not isinstance(voice, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', voice):
+    if not isinstance(voice, str) or not re.fullmatch(VOICE_ID, voice):
         raise ConfigError('TTS 音色标识无效。')
     timeout = config.get('timeout_seconds', 30)
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 1 <= timeout <= 60:
@@ -106,90 +116,139 @@ def save_config(path, config):
 
 
 def _buddy_defaults(home):
-    """导入匹配的 provider/host/key/model 组；不迁移、不写 Buddy 配置。"""
+    """连接与各能力分别读取；缺少某个模型不丢弃其他配置。"""
     try:
-        app = _read_yaml(Path(home) / 'cfg/config.yaml')
         providers = _read_yaml(Path(home) / 'cfg/providers.yaml')
         settings = providers.get('qianwen', {})
-        result = deepcopy(DEFAULTS)
-        for role in MODELS:
-            options = app.get(role, {})
-            reference = options if isinstance(options, str) else options.get('model', '')
-            provider, model = reference.split(':', 1)
-            if provider != 'qianwen':
-                return None
-            result['models'][role] = model
-        result.update(api_host=settings.get('api_host', ''), api_key=settings.get('api_key', ''))
-        if isinstance(app.get('tts'), dict):
-            result['voice'] = app['tts'].get('tts_voice', result['voice'])
-        return validate_config(result)
-    except (ConfigError, AttributeError, ValueError, TypeError):
+        result = {'provider': 'qianwen', 'api_host': normalize_host(settings.get('api_host', '')),
+                  'api_key': settings.get('api_key', ''), 'models': {}, 'voice': ''}
+        validate_connection(result)
+    except (ConfigError, AttributeError, TypeError):
         return None
+    try:
+        app = _read_yaml(Path(home) / 'cfg/config.yaml')
+        for role in ROLES:
+            options = app.get(role, {})
+            reference = options if isinstance(options, str) else options.get('model', '') if isinstance(options, dict) else ''
+            if isinstance(reference, str) and reference.startswith('qianwen:'):
+                model = reference[len('qianwen:'):]
+                if re.fullmatch(MODEL_ID, model):
+                    result['models'][role] = model
+        if isinstance(app.get('tts'), dict):
+            voice = app['tts'].get('tts_voice', '')
+            if isinstance(voice, str) and re.fullmatch(VOICE_ID, voice):
+                result['voice'] = voice
+    except ConfigError:
+        pass
+    return result
 
 
-def _choose_voice(ui, model, current):
-    choices = list(VOICES[model])
-    voice = current['voice']
-    ids = [item[0] for item in choices]
-    known = {item[0] for values in VOICES.values() for item in values}
-    default = ids.index(voice) if voice in ids else 0
-    if voice not in known:
-        choices.append((voice, '保留原自定义音色 · ' + voice))
-        if model == current['models']['tts']:
-            default = len(choices) - 1
-    if model != current['models']['tts'] or voice in known and voice not in ids:
-        ui.info('模型已调整，推荐匹配的音色：' + voice_label(model, TTS_DEFAULT_VOICES[model]) + '。')
-    labels = [label for _, label in choices] + ['自定义音色 ID…']
-    index = ui.choose('TTS 音色', labels, default=default)
+def _choose_existing(ui, label, candidates):
+    values, labels = [], []
+    for source, value in candidates:
+        if value and value not in values:
+            values.append(value)
+            labels.append(source + '：' + value)
+    if not values:
+        return None
+    labels.append('选择其他')
+    index = ui.choose(label, labels, default=0)
     if type(index) is not int or not 0 <= index < len(labels):
-        raise ConfigError('音色选项无效。')
-    if index == len(choices):
-        ui.info('请填写当前 TTS 模型支持的音色 ID；可使用该模型的其他系统音色或专属音色。')
-        return ui.ask('自定义音色 ID', voice if voice not in known else '').strip()
-    return choices[index][0]
+        raise ConfigError('选项无效。')
+    return values[index] if index < len(values) else None
+
+
+def _discover_models(ui, settings):
+    from .catalog import list_models
+    ui.info('正在查询当前可用的模型…')
+    while True:
+        try:
+            return list_models(settings)
+        except ConfigError as error:
+            ui.info(str(error))
+            if ui.choose('模型目录获取失败', ['重新获取', '取消配置']) != 0:
+                raise ConfigureCancelled('已取消配置，原有设置未改变。') from None
+
+
+def default_buddy_home():
+    explicit = os.environ.get('BOTBUDDY_HOME', os.environ.get('PRIMEBUDDY_HOME'))
+    if explicit is not None:
+        return Path(explicit).expanduser()
+    current, legacy = Path.home() / '.botbuddy', Path.home() / '.primebuddy'
+    if current.exists() and legacy.exists() and current.resolve() != legacy.resolve():
+        raise ConfigError('同时存在 ~/.botbuddy 和 ~/.primebuddy，请设置 BOTBUDDY_HOME 明确选择。')
+    return legacy if legacy.exists() else current
 
 
 def configure(ui, path, buddy_home=None):
     """所有交互完成并确认后一次保存；取消不改变已有配置。"""
     path = Path(path)
     ui.header('成语接龙 · 配置引导', '方向键选择，回车确认；Ctrl+C 取消且不保存本次修改')
-    if path.exists():
-        current = load_config(path)
-        ui.info('使用游戏已保存的配置作为默认值；回车保留。')
+    buddy = _buddy_defaults(buddy_home or default_buddy_home())
+    saved = validate_config(_read_yaml(path), require_key=False) if path.exists() else None
+    sources = [('游戏已配置', saved), ('BotBuddy 已配置', buddy)]
+    current = next((value for _, value in sources if value and value.get('api_key')), None)
+    if current is not None:
+        ui.info('使用成语接龙已保存的连接。' if current is saved else '已读取 BotBuddy 的连接信息，回车可沿用。')
+        current = deepcopy(current)
     else:
-        current = _buddy_defaults(buddy_home or Path.home() / '.primebuddy')
-        ui.info('使用 Buddy 的可支持配置作为安装默认值，保存后独立使用。' if current else
-                '未找到可支持的 Buddy 配置，请填写游戏自己的模型配置。')
-        current = current or deepcopy(DEFAULTS)
+        ui.info('未找到已配置的连接，请填写游戏自己的模型服务。')
+        current = dict(deepcopy(DEFAULTS), models={}, voice='')
     try:
         ui.header('1 / 3 · 模型服务')
         selected = ui.choose('云 provider', ['qianwen'], default=0)
         if type(selected) is not int or selected != 0:
             raise ConfigError('首版仅支持 qianwen provider。')
-        result = deepcopy(current)
-        result['speech'] = dict(CONFIGURABLE_SPEECH, **(current.get('speech') or {}))
-        result['api_host'] = ui.ask('千问北京地域 API Host', current['api_host']).strip()
-        previous_key = current['api_key'] if result['api_host'] == current['api_host'] else ''
-        if result['api_host'] != current['api_host']:
+        result = {**deepcopy(DEFAULTS), **deepcopy(saved or {}), 'models': {}}
+        result['speech'] = dict(CONFIGURABLE_SPEECH, **(result.get('speech') or {}))
+        result['api_host'] = normalize_host(ui.ask('千问北京地域 API Host', normalize_host(current['api_host'])))
+        previous_key = next((value['api_key'] for _, value in sources if value and value.get('api_key')
+                             and normalize_host(value['api_host']) == result['api_host']), '')
+        if not previous_key and result['api_host'] != normalize_host(current['api_host']):
             ui.info('服务地址已改变，请重新填写与该地址匹配的 API Key。')
         label = 'API Key（已配置）' if previous_key else 'API Key'
         result['api_key'] = ui.ask(label, previous_key, secret=True).strip()
-        ui.header('2 / 3 · 模型与声音', '音色使用官方中文名称，按所选 TTS 模型提供')
-        for role, choices in MODELS.items():
-            index = ui.choose(role.upper() + ' 模型', list(choices), default=choices.index(current['models'][role]))
-            if type(index) is not int or not 0 <= index < len(choices):
-                raise ConfigError('模型选项无效。')
-            result['models'][role] = choices[index]
-        result['voice'] = _choose_voice(ui, result['models']['tts'], current)
+        validate_connection(result)
+        matching = [(source, value) for source, value in sources if value
+                    and normalize_host(value['api_host']) == result['api_host'] and value['api_key'] == result['api_key']]
+        ui.header('2 / 3 · 模型与声音', '优先使用已配置选项；选择其他时实时获取列表')
+        cloud = None
+        for role in ROLES:
+            while True:
+                model = _choose_existing(ui, role.upper() + ' 模型',
+                                         [(source, value['models'].get(role)) for source, value in matching
+                                          if role == 'llm' or speech_protocol(role, value['models'].get(role, ''))])
+                if model is None:
+                    if cloud is None:
+                        cloud = _discover_models(ui, result)
+                    choices = cloud.get(role, [])
+                    if not choices:
+                        raise ConfigError('云端未返回 ' + role.upper() + ' 模型，请核对 Host、Key 和地域。')
+                    index = ui.choose(role.upper() + ' 可选模型', choices, default=0)
+                    if type(index) is not int or not 0 <= index < len(choices):
+                        raise ConfigError('模型选项无效。')
+                    model = choices[index]
+                result['models'][role] = model
+                if role != 'tts':
+                    break
+                result['voice'] = _choose_existing(ui, 'TTS 音色', [(source, value.get('voice'))
+                    for source, value in matching if value['models'].get('tts') == model])
+                if result['voice'] is None:
+                    from .voices import configure_voice
+                    try:
+                        result['voice'] = configure_voice(ui, model, settings=result)
+                    except ReselectTts:
+                        continue
+                break
         validate_config(result)
         ui.header('3 / 3 · 确认保存')
-        ui.info('模型：' + ' / '.join(result['models'][role] for role in MODELS))
-        ui.info('声音：' + voice_label(result['models']['tts'], result['voice']))
-        ui.info('API Key 已填写；保存后由成语接龙独立使用。')
-        if not ui.confirm('保存为游戏自己的配置？'):
+        ui.info('模型：' + ' / '.join(result['models'][role] for role in ROLES))
+        ui.info('声音：' + result['voice'])
+        ui.info('将使用上述模型和音色。')
+        if not ui.confirm('保存成语接龙设置？'):
             raise ConfigureCancelled('已取消配置，原有设置未改变。')
         save_config(path, result)
     except (KeyboardInterrupt, EOFError):
         raise ConfigureCancelled('已取消配置，原有设置未改变。') from None
-    ui.info('游戏配置已独立保存；连接能力需使用模型检查确认。')
+    ui.info('成语接龙设置已保存；可使用模型检查确认连接。')
     return result

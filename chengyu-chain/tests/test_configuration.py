@@ -12,7 +12,6 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from chengyu_game.configuration import (DEFAULTS, ConfigError, ConfigureCancelled,
                                         configure, load_config, save_config, validate_config)
-from chengyu_game.voices import VOICES
 
 
 class UI:
@@ -47,6 +46,13 @@ class ConfigurationTests(unittest.TestCase):
         self.config = deepcopy(DEFAULTS)
         self.config['api_key'] = 'game-test-key'
         self.buddy = self.root / 'buddy'
+        catalog = patch('chengyu_game.catalog.list_models', return_value={
+            role: [model] for role, model in DEFAULTS['models'].items()})
+        self.catalog = catalog.start()
+        self.addCleanup(catalog.stop)
+        voices = patch('chengyu_game.voices.list_voices', return_value={'longanlingxin': '龙安灵心'})
+        voices.start()
+        self.addCleanup(voices.stop)
 
     def write_buddy(self, provider='qianwen'):
         cfg = self.buddy / 'cfg'
@@ -63,11 +69,11 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertFalse(list(self.path.parent.glob('.chengyu-config-*')))
 
-    def test_saved_game_takes_priority_without_reading_buddy(self):
+    def test_saved_game_takes_priority_over_buddy(self):
         save_config(self.path, self.config)
         ui = UI()
-        with patch('chengyu_game.configuration._buddy_defaults', side_effect=AssertionError('must not read')):
-            result = configure(ui, self.path, self.buddy)
+        self.write_buddy()
+        result = configure(ui, self.path, self.buddy)
         self.assertEqual(result['api_key'], 'game-test-key')
         self.assertNotIn('game-test-key', str(ui.messages))
         self.assertTrue(next(item for item in ui.prompts if 'API Key' in item[0])[2])
@@ -84,30 +90,6 @@ class ConfigurationTests(unittest.TestCase):
         configure(UI(answers={'API Key': 'manual-test-key'}), self.path, self.buddy)
         self.assertEqual(load_config(self.path)['api_key'], 'manual-test-key')
 
-    def test_selecting_tts_model_offers_compatible_default_voice(self):
-        expected = {'qwen-audio-3.0-tts-plus': 'longanlingxin',
-                    'qwen-audio-3.0-tts-flash': 'longanfengyue',
-                    'qwen-audio-3.1-tts-plus': 'longanlingxin_v3.1',
-                    'qwen-audio-3.1-tts-flash': 'longanlingxin_v3.1'}
-        for model, voice in expected.items():
-            with self.subTest(model=model):
-                save_config(self.path, self.config)
-                ui = UI()
-                with patch.object(ui, 'choose', side_effect=lambda label, choices, default=0:
-                                  choices.index(model) if label == 'TTS 模型' else default):
-                    result = configure(ui, self.path, self.buddy)
-                self.assertEqual(result['voice'], voice)
-                self.assertFalse(any(p[0] == '自定义音色 ID' for p in ui.prompts))
-                self.assertEqual(result['api_key'], 'game-test-key')
-
-    def test_old_mismatched_default_can_be_corrected_without_reentering_key(self):
-        self.config['models']['tts'] = 'qwen-audio-3.1-tts-plus'
-        save_config(self.path, self.config)
-        ui = UI()
-        result = configure(ui, self.path, self.buddy)
-        self.assertEqual(result['voice'], 'longanlingxin_v3.1')
-        self.assertEqual(result['api_key'], 'game-test-key')
-        self.assertTrue(any('音色' in text and '龙安灵心' in text for text in ui.messages))
 
     def test_unchanged_model_preserves_custom_voice(self):
         self.config['voice'] = 'custom-voice-id'
@@ -115,23 +97,9 @@ class ConfigurationTests(unittest.TestCase):
         ui = UI()
         self.assertEqual(configure(ui, self.path, self.buddy)['voice'], 'custom-voice-id')
         _, choices, default = next(menu for menu in ui.menus if menu[0] == 'TTS 音色')
-        self.assertEqual(choices[default], '保留原自定义音色 · custom-voice-id')
+        self.assertEqual(choices[default], '游戏已配置：custom-voice-id')
         self.assertFalse(any(p[0] == '自定义音色 ID' for p in ui.prompts))
 
-    def test_each_model_menu_saves_official_voice_id_behind_chinese_name(self):
-        for model, voices in VOICES.items():
-            self.config['models']['tts'] = model
-            self.config['voice'] = voices[0][0]
-            for index, (voice, label) in enumerate(voices):
-                with self.subTest(model=model, voice=voice):
-                    save_config(self.path, self.config)
-                    ui = UI(answers={'TTS 音色': index})
-                    result = configure(ui, self.path, self.buddy)
-                    menu = next(menu for menu in ui.menus if menu[0] == 'TTS 音色')
-                    self.assertEqual(menu[1][index], label)
-                    self.assertEqual(menu[1][-1], '自定义音色 ID…')
-                    self.assertEqual(result['voice'], voice)
-                    self.assertNotIn(voice, label)
 
     def test_existing_nondefault_system_voice_is_selected_on_reconfigure(self):
         self.config['voice'] = 'longanlufeng'
@@ -139,26 +107,8 @@ class ConfigurationTests(unittest.TestCase):
         ui = UI()
         result = configure(ui, self.path, self.buddy)
         self.assertEqual(result['voice'], 'longanlufeng')
-        self.assertEqual(next(menu[2] for menu in ui.menus if menu[0] == 'TTS 音色'), 1)
+        self.assertEqual(next(menu[2] for menu in ui.menus if menu[0] == 'TTS 音色'), 0)
 
-    def test_custom_option_accepts_id_and_edit_preserves_previous_default(self):
-        self.config['voice'] = 'custom-existing-id'
-        save_config(self.path, self.config)
-        ui = UI(answers={'TTS 音色': len(VOICES[self.config['models']['tts']]) + 1,
-                         '自定义音色 ID': 'custom-new-id'})
-        result = configure(ui, self.path, self.buddy)
-        self.assertEqual(result['voice'], 'custom-new-id')
-        self.assertEqual(next(p[1] for p in ui.prompts if p[0] == '自定义音色 ID'), 'custom-existing-id')
-
-    def test_model_change_offers_old_custom_but_defaults_to_matched_system_voice(self):
-        self.config['voice'] = 'custom-existing-id'
-        save_config(self.path, self.config)
-        ui = UI(answers={'TTS 模型': 1})
-        result = configure(ui, self.path, self.buddy)
-        self.assertEqual(result['voice'], 'longanfengyue')
-        menu = next(menu for menu in ui.menus if menu[0] == 'TTS 音色')
-        self.assertEqual(menu[2], 0)
-        self.assertIn('保留原自定义音色 · custom-existing-id', menu[1])
 
     def test_cancel_at_voice_selection_keeps_existing_file(self):
         save_config(self.path, self.config)
@@ -212,7 +162,7 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_runtime_never_uses_environment_or_buddy_fallback(self):
         self.write_buddy()
-        with patch.dict(os.environ, {'DASHSCOPE_API_KEY': 'environment-secret', 'PRIMEBUDDY_HOME': str(self.buddy)}):
+        with patch.dict(os.environ, {'DASHSCOPE_API_KEY': 'environment-secret', 'BOTBUDDY_HOME': str(self.buddy)}):
             with self.assertRaises(ConfigError):
                 load_config(self.path)
             self.config['api_key'] = ''
@@ -226,7 +176,7 @@ class ConfigurationTests(unittest.TestCase):
                 validate_config(dict(self.config, api_host=host))
         self.assertEqual(validate_config(dict(self.config, api_host='workspace-123.cn-beijing.maas.aliyuncs.com'))['provider'], 'qianwen')
         with self.assertRaises(ConfigError):
-            validate_config(dict(self.config, models=dict(self.config['models'], asr='anything')))
+            validate_config(dict(self.config, models=dict(self.config['models'], asr='bad model')))
 
     def test_invalid_config_does_not_overwrite_saved_file(self):
         save_config(self.path, self.config)
